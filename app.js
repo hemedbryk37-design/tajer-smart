@@ -1,7 +1,7 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
 import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch,increment} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
-import {norm,parseCode,fefo,r3} from './lib.js';
+import {norm,parseCode,fefo,r3,addMonths,parseDate} from './lib.js';
 const app=initializeApp({apiKey:"AIzaSyBmxQ47lufyZTeFErm0Nw2idTCUwOfvUHQ",authDomain:"tajer-smart-b2009.firebaseapp.com",projectId:"tajer-smart-b2009",storageBucket:"tajer-smart-b2009.firebasestorage.app",messagingSenderId:"910835184007",appId:"1:910835184007:web:afe60e2a7df0be69eae322"});
 const auth=getAuth(app),fs=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
 const $=id=>document.getElementById(id),COLS=['items','batches','customers','sales','ledger','settings'];
@@ -51,8 +51,8 @@ $('saleCode').onchange=e=>{if(e.target.value)addToCart(e.target.value);e.target.
 function beep(){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=1200;g.gain.value=.15;o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.12);navigator.vibrate?.(80)}
 async function stop(){const s=scanner;scanner=null;if(s){try{await s.stop();s.clear()}catch{}}$('reader').classList.add('hidden')}
 async function scan(sale){audio??=new AudioContext();audio.resume();await stop();
- $(sale?'saleSlot':'recvSlot').append($('reader'));$('reader').classList.remove('hidden');scanner=new Html5Qrcode('reader');
- try{await scanner.start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>({width:Math.floor(w*.85),height:Math.floor(h*.6)})},text=>{
+ $(sale?'saleSlot':'recvSlot').append($('reader'));$('reader').classList.remove('hidden');const F=Html5QrcodeSupportedFormats;scanner=new Html5Qrcode('reader',{formatsToSupport:[F.CODE_128,F.CODE_39,F.CODE_93,F.EAN_13,F.EAN_8,F.UPC_A,F.UPC_E,F.ITF,F.CODABAR,F.DATA_MATRIX,F.QR_CODE],experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
+ try{await scanner.start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>({width:Math.floor(w*.96),height:Math.floor(h*.55)}),videoConstraints:{facingMode:'environment',width:{ideal:1920},height:{ideal:1080}}},text=>{
   const seen=text===last&&Date.now()-lastAt<2000;last=text;lastAt=Date.now();if(seen)return;
   beep();if(sale)addToCart(text);else{fill(text);stop()}})}
  catch{await stop();alert('تعذر تشغيل الكاميرا. تحقق من الإذن واتصال HTTPS.')}}
@@ -64,7 +64,7 @@ $('saveBatch').onclick=()=>{const code=parseCode($('barcode').value).code,name=$
  b.set(ref('items',id),{barcode:code,name,price:+$('price').value||old?.price||0},{merge:true});
  b.set(ref('batches',newId()),{itemId:id,qty,lot:$('lot').value,production:$('production').value,expiry:$('expiry').value,cost:+$('cost').value||0,created:new Date().toISOString()});
  commit(b);$('clearBatch').click();$('scanStatus').textContent='حُفظت الدفعة.'};
-$('clearBatch').onclick=()=>{for(const k of ['barcode','itemName','price','cost','lot','production','expiry'])$(k).value='';$('qty').value=1};
+$('clearBatch').onclick=()=>{for(const k of ['barcode','itemName','price','cost','lot','production','expiry'])$(k).value='';$('qty').value=1;$('ocrStatus').textContent=''};
 
 $('checkout').onclick=()=>{if(!cart.length||cart.some(l=>!(l.qty>0)))return alert('راجع السلة والكميات.');
  const credit=$('payType').value==='credit',c=db.customers.find(x=>x.id===$('saleCustomer').value),sum=total();
@@ -100,5 +100,17 @@ $('logout').onclick=()=>signOut(auth);
 onAuthStateChanged(auth,u=>{unsub.forEach(f=>f());unsub=[];cart=[];uid=u?.uid;$('login').classList.toggle('hidden',!!u);$('app').classList.toggle('hidden',!u);
  for(const c of COLS)db[c]=[];
  if(u)unsub=COLS.map(c=>onSnapshot(collection(fs,'shops',uid,c),s=>{db[c]=s.docs.map(d=>({...d.data(),id:d.id}));if(c==='settings'){$('expiryDays').value=cfg().expiryDays.join(',');$('debtWarn').value=cfg().debtWarn}render()}))});
+document.querySelectorAll('[data-months]').forEach(x=>x.onclick=()=>$('expiry').value=addMonths(today(),+x.dataset.months));
+let ocr;const local=p=>new URL(p,location.href).href;
+function loadOcr(){return ocr??=(async()=>{if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='ocr/tesseract.min.js';s.onload=ok;s.onerror=no;document.head.append(s)});
+ const w=await Tesseract.createWorker('eng',1,{workerPath:local('ocr/worker.min.js'),corePath:local('ocr'),langPath:local('ocr'),workerBlobURL:false});
+ await w.setParameters({tessedit_char_whitelist:'0123456789/.- ',tessedit_pageseg_mode:'11'});return w})().catch(e=>{ocr=null;throw e})}
+$('ocrBtn').onclick=async()=>{await stop();$('ocrFile').click()};
+$('ocrFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;$('ocrStatus').textContent='جارٍ قراءة التاريخ…';
+ try{const img=await createImageBitmap(file),k=Math.min(1,1600/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;
+  const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.6)';x.drawImage(img,0,0,c.width,c.height);
+  const date=parseDate((await(await loadOcr()).recognize(c)).data.text);
+  if(date)$('expiry').value=date;$('ocrStatus').textContent=date?'قُرئ: '+date+' — راجعه قبل الحفظ.':'لم يُقرأ التاريخ. قرّب الكاميرا منه أو أدخله يدويًا.'}
+ catch{$('ocrStatus').textContent='تعذرت القراءة. يلزم الإنترنت في أول استخدام.'}};
 const net=()=>$('clock').textContent=navigator.onLine?'متصل':'دون إنترنت';onoffline=ononline=net;net();
 navigator.serviceWorker?.register('sw.js');

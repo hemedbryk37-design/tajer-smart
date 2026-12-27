@@ -20,3 +20,11 @@ export function fefo(batches,itemId,qty,today){
  const out=[];let left=qty;
  for(const b of list){if(left<=0)break;const q=Math.min(b.qty,left);out.push({id:b.id,qty:q});left=r3(left-q)}
  return left>0?null:out}
+
+export function addMonths(iso,n){const [y,m,d]=iso.split('-').map(Number),last=new Date(y,m+n,0).getDate();return new Date(y,m-1+n,Math.min(d,last)).toLocaleDateString('en-CA')}
+export function parseDate(text){
+ const t=String(text).replace(/\s*([\/.-])\s*/g,'$1'),out=[];
+ for(const m of t.matchAll(/(?<!\d)(?:(20\d\d)[\/.-](\d\d?)(?:[\/.-](\d\d?))?|(?:(\d\d?)[\/.-])?(\d\d?)[\/.-](20\d\d|\d\d))(?!\d)/g)){
+  let y=+(m[1]||m[6]);if(y<100)y+=2000;const mo=+(m[1]?m[2]:m[5]),last=new Date(y,mo,0).getDate(),d=+((m[1]?m[3]:m[4])||last);
+  if(y>=2020&&y<=2045&&mo>=1&&mo<=12&&d>=1&&d<=last)out.push(`${y}-${String(mo).padStart(2,'0')}-${String(d).padStart(2,'0')}`)}
+ return out.sort().pop()||''}
