@@ -1,0 +1,104 @@
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js';
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch,increment} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
+import {norm,parseCode,fefo,r3} from './lib.js';
+const app=initializeApp({apiKey:"AIzaSyBmxQ47lufyZTeFErm0Nw2idTCUwOfvUHQ",authDomain:"tajer-smart-b2009.firebaseapp.com",projectId:"tajer-smart-b2009",storageBucket:"tajer-smart-b2009.firebasestorage.app",messagingSenderId:"910835184007",appId:"1:910835184007:web:afe60e2a7df0be69eae322"});
+const auth=getAuth(app),fs=initializeFirestore(app,{localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})});
+const $=id=>document.getElementById(id),COLS=['items','batches','customers','sales','ledger','settings'];
+const db=Object.fromEntries(COLS.map(c=>[c,[]]));
+let uid,cart=[],unsub=[],scanner,audio,last='',lastAt=0;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const money=n=>(+n||0).toLocaleString('ar-EG',{maximumFractionDigits:2})+' ج.م';
+const today=()=>new Date().toLocaleDateString('en-CA');
+const ref=(c,id)=>doc(fs,'shops',uid,c,id),newId=()=>crypto.randomUUID(),key=c=>encodeURIComponent(c);
+const commit=b=>b.commit().catch(e=>alert('تعذر الحفظ: '+e.code));
+const cfg=()=>({expiryDays:[90,60,30],debtWarn:80,...db.settings[0]});
+const rows=(a,n,e)=>a.join('')||`<tr><td colspan="${n}" class="empty">${e}</td></tr>`;
+const tr=c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
+
+function alerts(){const s=cfg(),a=[],max=Math.max(0,...s.expiryDays);
+ for(const b of db.batches){if(!b.expiry||b.qty<=0)continue;const d=Math.round((Date.parse(b.expiry)-Date.parse(today()))/864e5),n=db.items.find(i=>i.id===b.itemId)?.name||'صنف';
+  if(d<=max)a.push({bad:d<=30,t:`${n} (تشغيلة ${b.lot||'—'}، كمية ${b.qty}): ${d<0?'منتهي الصلاحية':'متبقٍ '+d+' يومًا'}`})}
+ for(const c of db.customers)if(c.limit>0&&c.balance>=c.limit*s.debtWarn/100)a.push({bad:c.balance>=c.limit,t:`${c.name}: رصيده ${money(c.balance)} من سقف ${money(c.limit)}`});
+ return a}
+function render(){const a=alerts(),html=a.map(x=>`<div class="alert ${x.bad?'bad':''}">${esc(x.t)}</div>`).join('')||'<div class="empty">لا توجد تنبيهات.</div>';
+ $('dashAlerts').innerHTML=$('allAlerts').innerHTML=html;
+ $('kItems').textContent=db.items.length;$('kQty').textContent=r3(db.batches.reduce((s,b)=>s+b.qty,0));$('kDebt').textContent=money(db.customers.reduce((s,c)=>s+c.balance,0));$('kAlerts').textContent=a.length;
+ const q=$('itemSearch').value.toLowerCase();
+ $('itemsTable').innerHTML=rows(db.items.filter(i=>(i.name+i.barcode).toLowerCase().includes(q)).map(i=>{const b=db.batches.filter(x=>x.itemId===i.id);return tr([esc(i.name),esc(i.barcode),r3(b.reduce((s,x)=>s+x.qty,0)),b.length,b.filter(x=>x.qty>0&&x.expiry).map(x=>x.expiry).sort()[0]||'—'])}),5,'لا توجد أصناف.');
+ $('batchesTable').innerHTML=rows(db.batches.map(b=>tr([esc(db.items.find(i=>i.id===b.itemId)?.name),esc(b.lot||'—'),esc(b.production||'—'),esc(b.expiry||'—'),b.qty,b.expiry&&b.expiry<today()?'<span class="badge bad">منتهي</span>':'<span class="badge">ساري</span>'])),6,'لا توجد دفعات.');
+ $('customersTable').innerHTML=rows(db.customers.map(c=>tr([esc(c.name),esc(c.phone||'—'),money(c.balance),c.limit?money(c.limit):'غير محدد',c.limit?Math.round(c.balance/c.limit*100)+'%':'—',c.limit&&c.balance>=c.limit?'<span class="badge bad">بلغ السقف</span>':'<span class="badge">طبيعي</span>'])),6,'لا يوجد عملاء.');
+ for(const id of ['saleCustomer','payCustomer']){const el=$(id),v=el.value;el.innerHTML='<option value="">اختر العميل</option>'+db.customers.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');el.value=v}
+ statement();drawCart()}
+function statement(){const id=$('payCustomer').value,c=db.customers.find(x=>x.id===id);$('payBalance').textContent=c?'الرصيد المستحق: '+money(c.balance):'';
+ const kind={sale:'بيع آجل',pay:'سداد',open:'رصيد افتتاحي'};
+ $('statement').innerHTML=rows(db.ledger.filter(l=>l.cid===id).sort((a,b)=>b.at.localeCompare(a.at)).map(l=>tr([new Date(l.at).toLocaleString('ar-EG'),kind[l.type],money(l.amount)])),3,'لا توجد حركات.')}
+function drawCart(){$('cart').innerHTML=rows(cart.map((l,i)=>tr([esc(l.name),`<input type="number" min="0.001" step="any" value="${l.qty}" data-i="${i}" data-k="qty">`,`<input type="number" min="0" step="any" value="${l.price}" data-i="${i}" data-k="price">`,`<button class="btn danger" data-del="${i}">حذف</button>`])),4,'السلة فارغة.');$('total').textContent=money(total())}
+const total=()=>Math.round(cart.reduce((s,l)=>s+l.qty*l.price,0)*100)/100;
+$('cart').onchange=e=>{const {i,k}=e.target.dataset;cart[i][k]=Math.max(0,+e.target.value);drawCart()};
+$('cart').onclick=e=>{const i=e.target.dataset.del;if(i!==undefined){cart.splice(i,1);drawCart()}};
+function addToCart(raw){const p=parseCode(raw),i=db.items.find(x=>norm(x.barcode)===p.code);
+ if(!i)return $('saleStatus').textContent='صنف غير مسجل: '+p.code;
+ const l=cart.find(x=>x.id===i.id);if(l)l.qty=r3(l.qty+1);else cart.push({id:i.id,name:i.name,qty:1,price:i.price||0});
+ $('saleStatus').textContent='أضيف: '+i.name;drawCart()}
+function fill(raw){const p=parseCode(raw),i=db.items.find(x=>norm(x.barcode)===p.code);
+ $('barcode').value=p.code;$('itemName').value=i?.name||'';$('price').value=i?.price??'';
+ for(const k of ['lot','expiry','production'])$(k).value=p[k]||'';
+ $('scanStatus').textContent=i?'صنف مسجل.':'باركود جديد: أدخل اسم الصنف.'}
+$('barcode').onchange=e=>fill(e.target.value);
+$('saleCode').onchange=e=>{if(e.target.value)addToCart(e.target.value);e.target.value=''};
+
+function beep(){const o=audio.createOscillator(),g=audio.createGain();o.frequency.value=1200;g.gain.value=.15;o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.12);navigator.vibrate?.(80)}
+async function stop(){const s=scanner;scanner=null;if(s){try{await s.stop();s.clear()}catch{}}$('reader').classList.add('hidden')}
+async function scan(sale){audio??=new AudioContext();audio.resume();await stop();
+ $(sale?'saleSlot':'recvSlot').append($('reader'));$('reader').classList.remove('hidden');scanner=new Html5Qrcode('reader');
+ try{await scanner.start({facingMode:'environment'},{fps:10,qrbox:(w,h)=>({width:Math.floor(w*.85),height:Math.floor(h*.6)})},text=>{
+  const seen=text===last&&Date.now()-lastAt<2000;last=text;lastAt=Date.now();if(seen)return;
+  beep();if(sale)addToCart(text);else{fill(text);stop()}})}
+ catch{await stop();alert('تعذر تشغيل الكاميرا. تحقق من الإذن واتصال HTTPS.')}}
+$('scanBtn').onclick=()=>scan(false);$('saleScan').onclick=()=>scan(true);$('stopBtn').onclick=$('saleStop').onclick=stop;
+
+$('saveBatch').onclick=()=>{const code=parseCode($('barcode').value).code,name=$('itemName').value.trim(),qty=+$('qty').value;
+ if(!code||!name||!(qty>0))return alert('أدخل الباركود والاسم والكمية.');
+ const old=db.items.find(x=>norm(x.barcode)===code),id=old?.id||key(code),b=writeBatch(fs);
+ b.set(ref('items',id),{barcode:code,name,price:+$('price').value||old?.price||0},{merge:true});
+ b.set(ref('batches',newId()),{itemId:id,qty,lot:$('lot').value,production:$('production').value,expiry:$('expiry').value,cost:+$('cost').value||0,created:new Date().toISOString()});
+ commit(b);$('clearBatch').click();$('scanStatus').textContent='حُفظت الدفعة.'};
+$('clearBatch').onclick=()=>{for(const k of ['barcode','itemName','price','cost','lot','production','expiry'])$(k).value='';$('qty').value=1};
+
+$('checkout').onclick=()=>{if(!cart.length||cart.some(l=>!(l.qty>0)))return alert('راجع السلة والكميات.');
+ const credit=$('payType').value==='credit',c=db.customers.find(x=>x.id===$('saleCustomer').value),sum=total();
+ if(credit){if(!c)return alert('اختر العميل.');const after=c.balance+sum;
+  if(c.limit>0&&after>=c.limit*cfg().debtWarn/100&&!confirm(`${after>c.limit?'تنبيه: تجاوز سقف الدين':'تنبيه: اقتراب من سقف الدين'}\nالرصيد بعد البيع ${money(after)} من ${money(c.limit)}. متابعة؟`))return}
+ const b=writeBatch(fs),at=new Date().toISOString(),used=[];
+ for(const l of cart){const take=fefo(db.batches,l.id,l.qty,today());if(!take)return alert('الكمية الصالحة غير كافية: '+l.name);
+  for(const t of take){b.update(ref('batches',t.id),{qty:increment(-t.qty)});used.push(t)}}
+ const id=newId();b.set(ref('sales',id),{at,total:sum,type:credit?'credit':'cash',cid:credit?c.id:'',lines:cart,used});
+ if(credit){b.update(ref('customers',c.id),{balance:increment(sum)});b.set(ref('ledger',id),{cid:c.id,type:'sale',amount:sum,at})}
+ cart=[];commit(b);drawCart();$('saleStatus').textContent='تمت الفاتورة: '+money(sum)};
+
+$('saveCustomer').onclick=()=>{const name=$('customerName').value.trim(),bal=+$('balance').value||0;if(!name)return alert('أدخل اسم العميل.');
+ const id=newId(),b=writeBatch(fs);b.set(ref('customers',id),{name,phone:$('customerPhone').value,limit:+$('creditLimit').value||0,balance:bal});
+ if(bal)b.set(ref('ledger',newId()),{cid:id,type:'open',amount:bal,at:new Date().toISOString()});
+ commit(b);$('customerName').value=$('customerPhone').value='';$('balance').value=0};
+$('payCustomer').onchange=statement;
+$('payBtn').onclick=()=>{const c=db.customers.find(x=>x.id===$('payCustomer').value),v=+$('payAmount').value;
+ if(!c||!(v>0)||v>c.balance)return alert('اختر العميل وأدخل مبلغًا لا يتجاوز رصيده.');
+ const b=writeBatch(fs);b.update(ref('customers',c.id),{balance:increment(-v)});b.set(ref('ledger',newId()),{cid:c.id,type:'pay',amount:v,at:new Date().toISOString()});commit(b);$('payAmount').value=''};
+
+$('saveSettings').onclick=()=>{const b=writeBatch(fs);b.set(ref('settings','main'),{expiryDays:$('expiryDays').value.split(/[,،]/).map(Number).filter(x=>x>0),debtWarn:Math.min(100,Math.max(1,+$('debtWarn').value||80))});commit(b);alert('حُفظت الإعدادات')};
+$('exportData').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'}));a.download=`tajer-backup-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('importFile').onchange=async e=>{try{const d=JSON.parse(await e.target.files[0].text());if(!Array.isArray(d.items))throw 0;
+ if(d.settings&&!Array.isArray(d.settings))d.settings=[{id:'main',...d.settings}];
+ const all=COLS.flatMap(c=>(d[c]||[]).map(x=>[c,x]));
+ for(let i=0;i<all.length;i+=400){const b=writeBatch(fs);for(const [c,{id,...x}] of all.slice(i,i+400))b.set(ref(c,id),x);commit(b)}
+ alert('تم الاستيراد')}catch{alert('ملف غير صالح')}e.target.value=''};
+$('itemSearch').oninput=render;
+document.querySelectorAll('.nav button').forEach(n=>n.onclick=()=>{stop();document.querySelectorAll('.nav button,.page').forEach(x=>x.classList.remove('active'));n.classList.add('active');$(n.dataset.page).classList.add('active')});
+$('loginBtn').onclick=()=>signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value).catch(()=>alert('تعذر الدخول. تحقق من البيانات والاتصال.'));
+$('logout').onclick=()=>signOut(auth);
+onAuthStateChanged(auth,u=>{unsub.forEach(f=>f());unsub=[];cart=[];uid=u?.uid;$('login').classList.toggle('hidden',!!u);$('app').classList.toggle('hidden',!u);
+ for(const c of COLS)db[c]=[];
+ if(u)unsub=COLS.map(c=>onSnapshot(collection(fs,'shops',uid,c),s=>{db[c]=s.docs.map(d=>({...d.data(),id:d.id}));if(c==='settings'){$('expiryDays').value=cfg().expiryDays.join(',');$('debtWarn').value=cfg().debtWarn}render()}))});
+const net=()=>$('clock').textContent=navigator.onLine?'متصل':'دون إنترنت';onoffline=ononline=net;net();
+navigator.serviceWorker?.register('sw.js');
