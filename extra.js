@@ -10,7 +10,7 @@ const move=(from,to,k)=>{const h=from.pop();if(!h)return;to.push(h);changed();ru
 return {batch,inc,undo:()=>move(undo,redo,'back'),redo:()=>move(redo,undo,'ops'),clear:()=>{undo=[];redo=[]}}}
 
 export function initExtras({db,$,hist,batch,ref,DEF,conf,money,goPage}){
-const V='v7',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
+const V='v8',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
 const find=(c,id)=>db[c].find(x=>x.id===id),name=id=>find('items',id)?.name||'صنف';
 document.addEventListener('click',e=>{const t=e.target.closest('[data-rm]');if(!t)return;const [c,id]=t.dataset.rm.split(/:(.*)/s),d=find(c,id);if(!d)return;
  const label={items:()=>`الصنف «${d.name}» وكل دفعاته`,batches:()=>`دفعة «${name(d.itemId)}» (${d.lot||'بلا تشغيلة'}، كمية ${d.qty})`,customers:()=>`العميل «${d.name}» وكشف حسابه (رصيده ${money(d.balance)})`,sales:()=>`فاتورة البيع بقيمة ${money(d.total)} وإرجاع كمياتها`,purchases:()=>`فاتورة المورد «${d.supplier}» ودفعاتها`}[c]();
@@ -54,6 +54,8 @@ const P=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
 document.querySelectorAll('input[type=date]').forEach(el=>{const w=document.createElement('span'),t=document.createElement('span');w.className='dwrap';el.before(w);w.append(el,t);
  const show=()=>{const v=P.get.call(el);t.innerHTML=v?`<bdi dir="ltr">${v.split('-').reverse().join('/')}</bdi>`:'يوم / شهر / سنة'};
  Object.defineProperty(el,'value',{get:()=>P.get.call(el),set:v=>{P.set.call(el,v);show()}});el.addEventListener('input',show);el.addEventListener('change',show);el.addEventListener('click',()=>{try{el.showPicker()}catch{}});show()});
+document.querySelectorAll('.closeApp').forEach(b=>b.onclick=()=>{if(!confirm('هل تريد إغلاق تطبيق التاجر الذكي؟'))return;$('saleStop').click();window.close();setTimeout(()=>$('bye').classList.remove('hidden'),300)});
+$('byeBack').onclick=()=>$('bye').classList.add('hidden');
 return {license:initLicense({$,DEF,conf})}}
 
 function initLicense({$,DEF,conf}){

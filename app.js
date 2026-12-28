@@ -120,7 +120,7 @@ $('saveStore').onclick=()=>{const b=writeBatch(fs);b.set(ref('settings','main'),
 const reports=initReports({db,$,esc,money,today,cfg,alerts});
 const saveDocs=(ops)=>{const b=writeBatch(fs);for(const [c,id,v] of ops)c==='+'?b.update(ref(id[0],id[1]),v):b.set(ref(c,id),v,{merge:true});commit(b)};
 const pro=initPro({db,$,esc,money,today,cfg,reports,saveDocs,newId,increment,stop});
-document.querySelectorAll('.nav button').forEach(n=>n.onclick=()=>{stop();document.querySelectorAll('.nav button,.page').forEach(x=>x.classList.remove('active'));n.classList.add('active');$(n.dataset.page).classList.add('active')});
+document.querySelectorAll('.nav button[data-page]').forEach(n=>n.onclick=()=>{stop();document.querySelectorAll('.nav button,.page').forEach(x=>x.classList.remove('active'));n.classList.add('active');$(n.dataset.page).classList.add('active')});
 extras=initExtras({db,$,hist,batch:()=>hist.batch(),ref,DEF,conf,money,goPage:p=>document.querySelector(`.nav [data-page="${p}"]`).click()});
 $('loginBtn').onclick=()=>signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value).catch(()=>alert('تعذر الدخول. تحقق من البيانات والاتصال.'));
 $('logout').onclick=()=>signOut(auth);
