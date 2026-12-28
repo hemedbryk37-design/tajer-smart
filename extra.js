@@ -14,7 +14,7 @@ let queue=Promise.resolve();
 const modal=(msg,info)=>new Promise(ok=>{const d=document.createElement('dialog');d.className='ask';d.innerHTML='<h3>التاجر الذكي</h3><p></p><div class="actions"><button class="btn" value="1">موافق</button><button class="btn secondary" value="">إلغاء</button></div>';d.querySelector('p').textContent=msg;const [y,n]=d.querySelectorAll('button');if(info)n.remove();d.onclick=e=>{if(e.target.tagName==='BUTTON')d.close(e.target.value)};d.onclose=()=>{d.remove();ok(!!d.returnValue)};document.body.append(d);d.showModal();(info?y:n).focus()});
 window.ask=(m,info)=>queue=queue.then(()=>modal(m,info));
 window.alert=m=>{ask(m,true)};
-const V='v11',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
+const V='v13',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
 const find=(c,id)=>db[c].find(x=>x.id===id),name=id=>find('items',id)?.name||'صنف';
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-rm]');if(!t)return;const [c,id]=t.dataset.rm.split(/:(.*)/s),d=find(c,id);if(!d)return;
  const label={items:()=>`الصنف «${d.name}» وكل دفعاته`,batches:()=>`دفعة «${name(d.itemId)}» (${d.lot||'بلا تشغيلة'}، كمية ${d.qty})`,customers:()=>`العميل «${d.name}» وكشف حسابه (رصيده ${money(d.balance)})`,sales:()=>`فاتورة البيع بقيمة ${money(d.total)} وإرجاع كمياتها`,purchases:()=>`فاتورة المورد «${d.supplier}» ودفعاتها`}[c]();
@@ -34,8 +34,7 @@ document.addEventListener('keydown',e=>{const typing=e.target.matches('input,tex
  if(btn){e.preventDefault();$(btn).click()}});
 let armed=false;
 addEventListener('pointerdown',()=>{if(!armed){history.pushState(1,'');armed=true}});
-addEventListener('popstate',async()=>{if(!armed)return;history.pushState(1,'');const dlg=document.querySelector('dialog[open]');
- if(dlg)return dlg.close();if(document.querySelector('.page.active').id!=='dashboard')return goPage('dashboard');if(await ask('هل تريد إغلاق التطبيق؟'))close()});
+addEventListener('popstate',async()=>{if(!armed)return;history.pushState(1,'');if(!$('backBtn').disabled)return $('backBtn').click();if(await ask('هل تريد إغلاق التطبيق؟'))close()});
 const close=()=>{$('saleStop').click();window.close();setTimeout(()=>$('bye').classList.remove('hidden'),300)};
 let reg,asked=false;const sw=navigator.serviceWorker,apply=()=>{asked=true;sessionStorage.back=document.querySelector('.page.active').id;reg.waiting.postMessage('skip')};
 const bar=()=>$('upd').classList.remove('hidden');
@@ -60,6 +59,17 @@ document.querySelectorAll('input[type=date]').forEach(el=>{const w=document.crea
  Object.defineProperty(el,'value',{get:()=>P.get.call(el),set:v=>{P.set.call(el,v);show()}});el.addEventListener('input',show);el.addEventListener('change',show);el.addEventListener('click',()=>{try{el.showPicker()}catch{}});show()});
 document.querySelectorAll('.closeApp').forEach(b=>b.onclick=async()=>{if(await ask('هل تريد إغلاق تطبيق التاجر الذكي؟'))close()});
 $('byeBack').onclick=()=>$('bye').classList.add('hidden');
+const trail=[];let going=false;
+const here=()=>document.querySelector('.page.active').id,top=()=>[...document.querySelectorAll('dialog[open]')].pop();
+const refresh=()=>$('backBtn').disabled=here()==='dashboard'&&!trail.length&&!top();
+document.addEventListener('click',e=>{const n=e.target.closest('.nav button[data-page]');if(n&&!going&&n.dataset.page!==here()){trail.push(here());if(trail.length>50)trail.shift()}},true);
+function back(){const d=top();if(d)return d.close();let p=trail.pop();while(p===here())p=trail.pop();going=true;goPage(p||'dashboard');going=false;refresh()}
+$('backBtn').onclick=back;
+document.querySelectorAll('dialog').forEach(d=>{const b=document.createElement('button');b.type='button';b.className='btn secondary dlgBack';b.textContent='➡️ رجوع';b.onclick=()=>d.close();d.append(b)});
+new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:true,attributeFilter:['class','open']});refresh();
+const top0=document.querySelector('header.top');new ResizeObserver(()=>document.documentElement.style.setProperty('--hh',top0.offsetHeight+'px')).observe(top0);
+let tick=0;const pin=()=>{tick=0;const h=top0.offsetHeight;document.querySelectorAll('.page.active table').forEach(t=>{const r=t.getBoundingClientRect(),head=t.tHead;if(!head)return;const y=Math.max(0,Math.min(h-r.top,r.height-head.offsetHeight*2));for(const c of head.querySelectorAll('th'))c.style.transform=y?`translateY(${y}px)`:''})};
+const queue2=()=>{tick||=requestAnimationFrame(pin)};addEventListener('scroll',queue2,{passive:true});addEventListener('resize',queue2);new MutationObserver(queue2).observe(document.querySelector('main'),{subtree:true,childList:true});
 return {license:initLicense({$,DEF,conf})}}
 
 function initLicense({$,DEF,conf}){
