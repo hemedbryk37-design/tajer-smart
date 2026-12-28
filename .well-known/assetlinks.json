@@ -1,8 +1,8 @@
 [{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "app.web.tajer_smart_b2009.twa",
-        "sha256_cert_fingerprints": ["AC:25:10:CB:01:4D:9B:56:40:F7:F0:0A:C6:76:63:CF:32:9C:A0:90:67:4D:C8:9E:9C:81:84:11:C8:0F:88:F5"]
-      }
-    }]
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "app.vercel.tajer_smart_three.twa",
+    "sha256_cert_fingerprints": ["37:CD:00:1E:F0:7A:57:91:89:95:63:B4:E4:AF:4C:EA:07:FF:2F:F9:46:2B:3A:CD:15:2F:36:29:D4:3A:C4:6F"]
+  }
+}]
