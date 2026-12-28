@@ -6,11 +6,11 @@ const table=(h,r)=>`<table><thead><tr>${h.map(x=>`<th>${x}</th>`).join('')}</tr>
 const no=s=>`${s.at.slice(2,10).replaceAll('-','')}-${s.id.slice(0,4).toUpperCase()}`;
 const custom=s=>s.cname||db.customers.find(c=>c.id===s.cid)?.name||'عميل نقدي';
 function invoice(s){const paid=s.type==='credit'?0:s.paid||s.total;
- return `<p>فاتورة رقم: <b>${no(s)}</b><br>${hij(new Date(s.at))}<br>${new Date(s.at).toLocaleString('ar-EG')}<br>العميل: ${esc(custom(s))} (${s.type==='credit'?'آجل':'نقدي'})</p>`+table(['الصنف','الكمية','السعر','الإجمالي'],s.lines.map(l=>[esc(l.name),l.qty,money(l.price),money(l.qty*l.price)]))+`<p>الخصم: ${money(s.discount)}<br><b>الصافي: ${money(s.total)}</b><br>المدفوع: ${money(paid)}<br>الباقي ${s.type==='credit'?'على العميل':'للعميل'}: ${money(Math.abs(paid-s.total))}</p>`}
+ return `<p>فاتورة رقم: <b>${no(s)}</b><br>${hij(new Date(s.at))}<br>${new Date(s.at).toLocaleString('ar-EG')}<br>العميل: ${esc(custom(s))} (${s.type==='credit'?'آجل':'نقدي'})${s.via?'<br>طريقة الدفع: '+esc(s.via):''}</p>`+table(['الصنف','الكمية','السعر','الإجمالي'],s.lines.map(l=>[esc(l.name),l.qty+' '+esc(l.unit||''),money(l.price),money(l.qty*l.price)]))+`<p>الخصم: ${money(s.discount)}<br><b>الصافي: ${money(s.total)}</b><br>المدفوع: ${money(paid)}<br>الباقي ${s.type==='credit'?'على العميل':'للعميل'}: ${money(Math.abs(paid-s.total))}</p>`}
 function show(s){cur=s;const c=cfg();$('invBody').innerHTML=`<div style="text-align:center">${c.logo?.startsWith('data:image/')?`<img src="${esc(c.logo)}" style="max-height:60px">`:''}<h2>${esc(c.name||'التاجر الذكي')}</h2><small>${esc(c.address)} ${esc(c.phone)}</small></div>`+invoice(s);$('inv').showModal()}
 const out=narrow=>{$('inv').close();print('فاتورة مبيعات',invoice(cur),narrow)};
 $('invA4').onclick=()=>out(false);$('inv80').onclick=()=>out(true);$('invClose').onclick=()=>$('inv').close();$('viewInv').onclick=()=>show(cur);
-$('invWa').onclick=()=>wa([cfg().name||'التاجر الذكي','فاتورة '+no(cur),hij(new Date(cur.at)),...cur.lines.map(l=>`${l.name} × ${l.qty} = ${money(l.qty*l.price)}`),'الخصم: '+money(cur.discount),'الصافي: '+money(cur.total)].join('\n'),db.customers.find(c=>c.id===cur.cid)?.phone);
+$('invWa').onclick=()=>wa([cfg().name||'التاجر الذكي','فاتورة '+no(cur),hij(new Date(cur.at)),...cur.lines.map(l=>`${l.name} × ${l.qty} ${l.unit||''} = ${money(l.qty*l.price)}`),'الخصم: '+money(cur.discount),'الصافي: '+money(cur.total)].join('\n'),db.customers.find(c=>c.id===cur.cid)?.phone);
 $('salesList').onclick=e=>{const s=db.sales.find(x=>x.id===e.target.dataset.id);if(s)show(s)};
 const clean=t=>t.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/٫/g,'.').replace(/[٬,]/g,'');
 const key=n=>String(n).trim().toLowerCase().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ');
@@ -20,9 +20,9 @@ function parse(text){return clean(text).split('\n').flatMap(l=>{if(/اجمالي
  if(n.length>2){const [a,b,t]=n.slice(-3);[q,c]=Math.abs(a*b-t)<1?[a,b]:[b,t]}
  return [{name,qty:q,cost:c}]})}
 const match=n=>db.items.find(i=>key(i.name)===key(n));
-function drawLines(){$('supLines').innerHTML=lines.map((l,i)=>`<tr>${['name','qty','cost','price'].map(k=>`<td><input data-i="${i}" data-k="${k}" ${k==='name'?'list="itemNames"':'type="number" min="0" step="any"'} value="${esc(l[k]??(k==='price'?match(l.name)?.price??'':''))}">${k==='name'?`<small class="muted">${match(l.name)?'موجود':'جديد'}</small>`:''}</td>`).join('')}<td><button class="btn danger" data-del="${i}">×</button></td></tr>`).join('')}
-$('supLines').onchange=e=>{const {i,k}=e.target.dataset;lines[i][k]=k==='name'?e.target.value:+e.target.value;drawLines()};
-$('supLines').onclick=e=>{const i=e.target.dataset.del;if(i!==undefined&&confirm(`حذف سطر «${lines[i].name||'بلا اسم'}»؟`)){lines.splice(i,1);drawLines()}};
+function drawLines(){$('supLines').innerHTML=lines.map((l,i)=>`<tr>${['name','unit','qty','cost','price'].map(k=>`<td><input data-i="${i}" data-k="${k}" ${k==='name'?'list="itemNames"':k==='unit'?'list="unitList"':'type="number" min="0" step="any"'} value="${esc(l[k]??(k==='price'?match(l.name)?.price??'':k==='unit'?match(l.name)?.unit??'':''))}">${k==='name'?`<small class="muted">${match(l.name)?'موجود':'جديد'}</small>`:''}</td>`).join('')}<td><button class="btn danger" data-del="${i}">×</button></td></tr>`).join('')}
+$('supLines').onchange=e=>{const {i,k}=e.target.dataset;lines[i][k]=k==='name'||k==='unit'?e.target.value:+e.target.value;drawLines()};
+$('supLines').onclick=async e=>{const i=e.target.dataset.del;if(i!==undefined&&await ask(`حذف سطر «${lines[i].name||'بلا اسم'}»؟`)){lines.splice(i,1);drawLines()}};
 $('supRow').onclick=()=>{lines.push({name:'',qty:1,cost:0});drawLines()};
 for(const [b,c] of [['supCam',true],['supPick',false]])$(b).onclick=async()=>{await stop();const f=$('supFile');c?f.setAttribute('capture','environment'):f.removeAttribute('capture');f.click()};
 const local=p=>new URL(p,location.href).href;
@@ -36,11 +36,11 @@ $('supSave').onclick=()=>{const supplier=$('supName').value.trim(),type=$('supPa
  if(!supplier||!lines.length||lines.some(l=>!l.name.trim()||!(l.qty>0)||!(l.cost>=0)))return alert('أدخل المورد وراجع السطور.');
  const at=new Date().toISOString(),ops=[],made={};
  for(const l of lines){const old=match(l.name),id=old?.id||(made[key(l.name)]??=newId()),price=l.price??old?.price??0;
-  ops.push(['items',id,old?{price}:{name:l.name.trim(),barcode:'S-'+id.slice(0,8),price}],['batches',newId(),{itemId:id,qty:l.qty,cost:l.cost,lot:'',production:'',expiry:'',created:at}])}
+  const unit=l.unit?.trim()||old?.unit||'قطعة / حبة';ops.push(['items',id,old?{price,unit}:{name:l.name.trim(),barcode:'S-'+id.slice(0,8),price,unit}],['batches',newId(),{itemId:id,qty:l.qty,cost:l.cost,lot:'',production:'',expiry:'',created:at}])}
  if(ops.length>490)return alert('قسّم الفاتورة.');
- ops.push(['purchases',newId(),{at,supplier,type,paid:type==='cash',total:lines.reduce((s,l)=>s+l.qty*l.cost,0),lines}]);
- saveDocs(ops);lines=[];drawLines();$('supName').value='';$('supStatus').textContent='أضيفت الفاتورة للمخزون.'};
-$('supList').onclick=e=>{const id=e.target.dataset.id;if(id&&confirm('تأكيد سداد الفاتورة كاملة؟'))saveDocs([['purchases',id,{paid:true}]])};
+ ops.push(['purchases',newId(),{at,supplier,type,via:$('supVia').value.trim(),paid:type==='cash',total:lines.reduce((s,l)=>s+l.qty*l.cost,0),lines}]);
+ saveDocs(ops);lines=[];drawLines();$('supName').value=$('supVia').value='';$('supStatus').textContent='أضيفت الفاتورة للمخزون.'};
+$('supList').onclick=async e=>{const id=e.target.dataset.id;if(id&&await ask('تأكيد سداد الفاتورة كاملة؟'))saveDocs([['purchases',id,{paid:true}]])};
 let touched=new Set();
 function zakat(){const v={zStock:reports.stock().reduce((s,x)=>s+($('zBasis').value==='cost'?x.cost:x.sale),0),zRec:db.customers.reduce((s,c)=>s+c.balance,0),zSup:db.purchases.filter(p=>!p.paid).reduce((s,p)=>s+p.total,0),zCash:+cfg().zCash||0,zGold:+cfg().gold||0};
  for(const [k,x] of Object.entries(v))if(!touched.has(k))$(k).value=Math.round(x*100)/100;if(!touched.has('zStart'))$('zStart').value=cfg().zakatStart||'';calc()}

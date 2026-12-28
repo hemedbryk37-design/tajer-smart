@@ -10,11 +10,15 @@ const move=(from,to,k)=>{const h=from.pop();if(!h)return;to.push(h);changed();ru
 return {batch,inc,undo:()=>move(undo,redo,'back'),redo:()=>move(redo,undo,'ops'),clear:()=>{undo=[];redo=[]}}}
 
 export function initExtras({db,$,hist,batch,ref,DEF,conf,money,goPage}){
-const V='v8',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
+let queue=Promise.resolve();
+const modal=(msg,info)=>new Promise(ok=>{const d=document.createElement('dialog');d.className='ask';d.innerHTML='<h3>التاجر الذكي</h3><p></p><div class="actions"><button class="btn" value="1">موافق</button><button class="btn secondary" value="">إلغاء</button></div>';d.querySelector('p').textContent=msg;const [y,n]=d.querySelectorAll('button');if(info)n.remove();d.onclick=e=>{if(e.target.tagName==='BUTTON')d.close(e.target.value)};d.onclose=()=>{d.remove();ok(!!d.returnValue)};document.body.append(d);d.showModal();(info?y:n).focus()});
+window.ask=(m,info)=>queue=queue.then(()=>modal(m,info));
+window.alert=m=>{ask(m,true)};
+const V='v11',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
 const find=(c,id)=>db[c].find(x=>x.id===id),name=id=>find('items',id)?.name||'صنف';
-document.addEventListener('click',e=>{const t=e.target.closest('[data-rm]');if(!t)return;const [c,id]=t.dataset.rm.split(/:(.*)/s),d=find(c,id);if(!d)return;
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-rm]');if(!t)return;const [c,id]=t.dataset.rm.split(/:(.*)/s),d=find(c,id);if(!d)return;
  const label={items:()=>`الصنف «${d.name}» وكل دفعاته`,batches:()=>`دفعة «${name(d.itemId)}» (${d.lot||'بلا تشغيلة'}، كمية ${d.qty})`,customers:()=>`العميل «${d.name}» وكشف حسابه (رصيده ${money(d.balance)})`,sales:()=>`فاتورة البيع بقيمة ${money(d.total)} وإرجاع كمياتها`,purchases:()=>`فاتورة المورد «${d.supplier}» ودفعاتها`}[c]();
- if(!confirm('حذف '+label+'؟'))return;const b=batch(),rm=(c,i)=>b.delete(ref(c,i));
+ if(!await ask('حذف '+label+'؟'))return;const b=batch(),rm=(c,i)=>b.delete(ref(c,i));
  if(c==='items')db.batches.filter(x=>x.itemId===id).forEach(x=>rm('batches',x.id));
  if(c==='customers')db.ledger.filter(x=>x.cid===id).forEach(x=>rm('ledger',x.id));
  if(c==='sales'){for(const u of d.used||[])if(find('batches',u.id))b.update(ref('batches',u.id),{qty:hist.inc(u.qty)});if(d.type==='credit'&&find('customers',d.cid)){b.update(ref('customers',d.cid),{balance:hist.inc(-d.total)});rm('ledger',id)}}
@@ -30,9 +34,9 @@ document.addEventListener('keydown',e=>{const typing=e.target.matches('input,tex
  if(btn){e.preventDefault();$(btn).click()}});
 let armed=false;
 addEventListener('pointerdown',()=>{if(!armed){history.pushState(1,'');armed=true}});
-addEventListener('popstate',()=>{if(!armed)return;const dlg=document.querySelector('dialog[open]');
- if(dlg)dlg.close();else if(document.querySelector('.page.active').id!=='dashboard')goPage('dashboard');else if(confirm('هل تريد إغلاق التطبيق؟')){armed=false;return history.back()}
- history.pushState(1,'')});
+addEventListener('popstate',async()=>{if(!armed)return;history.pushState(1,'');const dlg=document.querySelector('dialog[open]');
+ if(dlg)return dlg.close();if(document.querySelector('.page.active').id!=='dashboard')return goPage('dashboard');if(await ask('هل تريد إغلاق التطبيق؟'))close()});
+const close=()=>{$('saleStop').click();window.close();setTimeout(()=>$('bye').classList.remove('hidden'),300)};
 let reg,asked=false;const sw=navigator.serviceWorker,apply=()=>{asked=true;sessionStorage.back=document.querySelector('.page.active').id;reg.waiting.postMessage('skip')};
 const bar=()=>$('upd').classList.remove('hidden');
 sw?.register('sw.js').then(r=>{reg=r;if(r.waiting&&sw.controller)bar();r.onupdatefound=()=>{const w=r.installing;w.onstatechange=()=>{if(w.state==='installed'&&sw.controller)bar()}}}).catch(()=>{});
@@ -48,13 +52,13 @@ const spread=t=>{const lines=t.split('\n').map(x=>x.trim().replace(/^["']|["',]+
 $('unlockFb').onclick=async()=>{const p=$('adminPin').value;if(p.length<4)return alert('أدخل رمز المدير (4 خانات على الأقل). أول رمز تدخله يصبح رمز المدير.');const h=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p)))].join('.');localStorage.pin??=h;if(localStorage.pin!==h)return alert('رمز المدير غير صحيح.');KEYS.forEach(k=>F(k).readOnly=false);$('adminPin').value='';toast('فُتح التعديل')};
 $('fbFields').addEventListener('paste',e=>{const t=e.clipboardData.getData('text');if(open()&&(t.includes('\n')||t.includes('apiKey'))){e.preventDefault();spread(t)}});
 $('pasteFb').onclick=async()=>{if(!open())return alert('افتح التعديل أولًا.');try{spread(await navigator.clipboard.readText())}catch{alert('الصق داخل أي خانة.')}};
-$('saveFb').onclick=()=>{if(!open())return alert('افتح التعديل أولًا.');const o=Object.fromEntries(KEYS.map(k=>[k,F(k).value.trim()]));if(Object.values(o).some(v=>!v))return alert('أكمل المفاتيح الستة.');if(confirm(`تغيير مشروع المزامنة إلى «${o.projectId}»؟`)){localStorage.fbcfg=JSON.stringify(o);location.reload()}};
-$('resetFb').onclick=()=>{if(open()&&confirm('استعادة مشروع Firebase الأصلي؟')){localStorage.removeItem('fbcfg');location.reload()}};
+$('saveFb').onclick=async()=>{if(!open())return alert('افتح التعديل أولًا.');const o=Object.fromEntries(KEYS.map(k=>[k,F(k).value.trim()]));if(Object.values(o).some(v=>!v))return alert('أكمل المفاتيح الستة.');if(await ask(`تغيير مشروع المزامنة إلى «${o.projectId}»؟`)){localStorage.fbcfg=JSON.stringify(o);location.reload()}};
+$('resetFb').onclick=async()=>{if(open()&&await ask('استعادة مشروع Firebase الأصلي؟')){localStorage.removeItem('fbcfg');location.reload()}};
 const P=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
 document.querySelectorAll('input[type=date]').forEach(el=>{const w=document.createElement('span'),t=document.createElement('span');w.className='dwrap';el.before(w);w.append(el,t);
  const show=()=>{const v=P.get.call(el);t.innerHTML=v?`<bdi dir="ltr">${v.split('-').reverse().join('/')}</bdi>`:'يوم / شهر / سنة'};
  Object.defineProperty(el,'value',{get:()=>P.get.call(el),set:v=>{P.set.call(el,v);show()}});el.addEventListener('input',show);el.addEventListener('change',show);el.addEventListener('click',()=>{try{el.showPicker()}catch{}});show()});
-document.querySelectorAll('.closeApp').forEach(b=>b.onclick=()=>{if(!confirm('هل تريد إغلاق تطبيق التاجر الذكي؟'))return;$('saleStop').click();window.close();setTimeout(()=>$('bye').classList.remove('hidden'),300)});
+document.querySelectorAll('.closeApp').forEach(b=>b.onclick=async()=>{if(await ask('هل تريد إغلاق تطبيق التاجر الذكي؟'))close()});
 $('byeBack').onclick=()=>$('bye').classList.add('hidden');
 return {license:initLicense({$,DEF,conf})}}
 
