@@ -10,7 +10,7 @@ const move=(from,to,k)=>{const h=from.pop();if(!h)return;to.push(h);changed();ru
 return {batch,inc,undo:()=>move(undo,redo,'back'),redo:()=>move(redo,undo,'ops'),clear:()=>{undo=[];redo=[]}}}
 
 export function initExtras({db,$,hist,batch,ref,DEF,conf,money,goPage}){
-const V='v6',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
+const V='v7',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
 const find=(c,id)=>db[c].find(x=>x.id===id),name=id=>find('items',id)?.name||'صنف';
 document.addEventListener('click',e=>{const t=e.target.closest('[data-rm]');if(!t)return;const [c,id]=t.dataset.rm.split(/:(.*)/s),d=find(c,id);if(!d)return;
  const label={items:()=>`الصنف «${d.name}» وكل دفعاته`,batches:()=>`دفعة «${name(d.itemId)}» (${d.lot||'بلا تشغيلة'}، كمية ${d.qty})`,customers:()=>`العميل «${d.name}» وكشف حسابه (رصيده ${money(d.balance)})`,sales:()=>`فاتورة البيع بقيمة ${money(d.total)} وإرجاع كمياتها`,purchases:()=>`فاتورة المورد «${d.supplier}» ودفعاتها`}[c]();
@@ -50,6 +50,10 @@ $('fbFields').addEventListener('paste',e=>{const t=e.clipboardData.getData('text
 $('pasteFb').onclick=async()=>{if(!open())return alert('افتح التعديل أولًا.');try{spread(await navigator.clipboard.readText())}catch{alert('الصق داخل أي خانة.')}};
 $('saveFb').onclick=()=>{if(!open())return alert('افتح التعديل أولًا.');const o=Object.fromEntries(KEYS.map(k=>[k,F(k).value.trim()]));if(Object.values(o).some(v=>!v))return alert('أكمل المفاتيح الستة.');if(confirm(`تغيير مشروع المزامنة إلى «${o.projectId}»؟`)){localStorage.fbcfg=JSON.stringify(o);location.reload()}};
 $('resetFb').onclick=()=>{if(open()&&confirm('استعادة مشروع Firebase الأصلي؟')){localStorage.removeItem('fbcfg');location.reload()}};
+const P=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+document.querySelectorAll('input[type=date]').forEach(el=>{const w=document.createElement('span'),t=document.createElement('span');w.className='dwrap';el.before(w);w.append(el,t);
+ const show=()=>{const v=P.get.call(el);t.innerHTML=v?`<bdi dir="ltr">${v.split('-').reverse().join('/')}</bdi>`:'يوم / شهر / سنة'};
+ Object.defineProperty(el,'value',{get:()=>P.get.call(el),set:v=>{P.set.call(el,v);show()}});el.addEventListener('input',show);el.addEventListener('change',show);el.addEventListener('click',()=>{try{el.showPicker()}catch{}});show()});
 return {license:initLicense({$,DEF,conf})}}
 
 function initLicense({$,DEF,conf}){
