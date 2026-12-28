@@ -1,6 +1,7 @@
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js';
 import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js';
-import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch,increment} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
+import {initializeFirestore,persistentLocalCache,persistentMultipleTabManager,collection,doc,onSnapshot,writeBatch as rawBatch,increment as rawInc,deleteField} from 'https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js';
+import {makeHistory,initExtras} from './extra.js';
 import {initPro} from './pro.js';
 import {initReports} from './reports.js';
 import {norm,parseCode,fefo,r3,addMonths,parseDate} from './lib.js';
@@ -15,8 +16,10 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
 const money=n=>(+n||0).toLocaleString('ar-EG',{maximumFractionDigits:2})+' '+(cfg().currency||'ج.م');
 const today=()=>new Date().toLocaleDateString('en-CA');
 const ref=(c,id)=>doc(fs,'shops',uid,c,id),newId=()=>crypto.randomUUID(),key=c=>encodeURIComponent(c);
-const commit=b=>b.commit().catch(e=>alert('تعذر الحفظ: '+e.code));
-const cfg=()=>({expiryDays:[90,60,30],debtWarn:80,lowStock:5,...db.settings[0]});
+let extras;
+const hist=makeHistory({raw:()=>rawBatch(fs),rawInc,delField:deleteField,ref,db,fail:e=>alert('تعذر الحفظ: '+e.code),changed:()=>{}}),writeBatch=()=>hist.batch(),increment=hist.inc;
+const commit=b=>b.commit();
+const cfg=()=>({expiryDays:[90,60,30],debtWarn:80,lowStock:5,...db.settings[0],...(localStorage.licName&&{name:localStorage.licName})});
 const rows=(a,n,e)=>a.join('')||`<tr><td colspan="${n}" class="empty">${e}</td></tr>`;
 const tr=c=>`<tr>${c.map(x=>`<td>${x}</td>`).join('')}</tr>`;
 
@@ -31,9 +34,9 @@ function render(){const a=alerts(),html=a.map(x=>`<div class="alert ${x.bad?'bad
  $('dashAlerts').innerHTML=$('allAlerts').innerHTML=html;
  reports.dashboard(a);
  const q=$('itemSearch').value.toLowerCase();
- $('itemsTable').innerHTML=rows(db.items.filter(i=>(i.name+i.barcode).toLowerCase().includes(q)).map(i=>{const b=db.batches.filter(x=>x.itemId===i.id);return tr([esc(i.name),esc(i.barcode),r3(b.reduce((s,x)=>s+x.qty,0)),b.length,b.filter(x=>x.qty>0&&x.expiry).map(x=>x.expiry).sort()[0]||'—'])}),5,'لا توجد أصناف.');
- $('batchesTable').innerHTML=rows(db.batches.map(b=>tr([esc(db.items.find(i=>i.id===b.itemId)?.name),esc(b.lot||'—'),esc(b.production||'—'),esc(b.expiry||'—'),b.qty,b.expiry&&b.expiry<today()?'<span class="badge bad">منتهي</span>':'<span class="badge">ساري</span>'])),6,'لا توجد دفعات.');
- $('customersTable').innerHTML=rows(db.customers.map(c=>tr([esc(c.name),esc(c.phone||'—'),money(c.balance),c.limit?money(c.limit):'غير محدد',c.limit?Math.round(c.balance/c.limit*100)+'%':'—',c.limit&&c.balance>=c.limit?'<span class="badge bad">بلغ السقف</span>':'<span class="badge">طبيعي</span>'])),6,'لا يوجد عملاء.');
+ $('itemsTable').innerHTML=rows(db.items.filter(i=>(i.name+i.barcode).toLowerCase().includes(q)).map(i=>{const b=db.batches.filter(x=>x.itemId===i.id);return tr([esc(i.name),esc(i.barcode),r3(b.reduce((s,x)=>s+x.qty,0)),b.length,b.filter(x=>x.qty>0&&x.expiry).map(x=>x.expiry).sort()[0]||'—','<button class="btn danger" data-rm="items:${esc(i.id)}">🗑️ حذف</button>'.replace('${esc(i.id)}',esc(i.id))])}),6,'لا توجد أصناف.');
+ $('batchesTable').innerHTML=rows(db.batches.map(b=>tr([esc(db.items.find(i=>i.id===b.itemId)?.name),esc(b.lot||'—'),esc(b.production||'—'),esc(b.expiry||'—'),b.qty,b.expiry&&b.expiry<today()?'<span class="badge bad">منتهي</span>':'<span class="badge">ساري</span>',`<button class="btn danger" data-rm="batches:${esc(b.id)}">🗑️ حذف</button>`])),7,'لا توجد دفعات.');
+ $('customersTable').innerHTML=rows(db.customers.map(c=>tr([esc(c.name),esc(c.phone||'—'),money(c.balance),c.limit?money(c.limit):'غير محدد',c.limit?Math.round(c.balance/c.limit*100)+'%':'—',c.limit&&c.balance>=c.limit?'<span class="badge bad">بلغ السقف</span>':'<span class="badge">طبيعي</span>',`<button class="btn danger" data-rm="customers:${esc(c.id)}">🗑️ حذف</button>`])),7,'لا يوجد عملاء.');
  for(const id of ['saleCustomer','payCustomer']){const el=$(id),v=el.value;el.innerHTML='<option value="">اختر العميل</option>'+db.customers.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');el.value=v}
  statement();drawCart();reports.draw();pro.draw()}
 function statement(){const id=$('payCustomer').value,c=db.customers.find(x=>x.id===id);$('payBalance').textContent=c?'الرصيد المستحق: '+money(c.balance):'';
@@ -45,7 +48,7 @@ function change(){const p=+$('paid').value;$('change').textContent=p?(p>=total()
 const total=()=>Math.round(Math.max(0,cart.reduce((s,l)=>s+l.qty*l.price,0)-disc())*100)/100;
 $('cart').onchange=e=>{const {i,k}=e.target.dataset;cart[i][k]=Math.max(0,+e.target.value);drawCart()};
 $('discount').oninput=drawCart;$('paid').oninput=change;
-$('cart').onclick=e=>{const {step,i:n}=e.target.dataset;if(step){cart[n].qty=Math.max(1,r3(cart[n].qty+ +step));return drawCart()}const i=e.target.dataset.del;if(i!==undefined){cart.splice(i,1);drawCart()}};
+$('cart').onclick=e=>{const {step,i:n}=e.target.dataset;if(step){cart[n].qty=Math.max(1,r3(cart[n].qty+ +step));return drawCart()}const i=e.target.dataset.del;if(i!==undefined&&confirm(`حذف «${cart[i].name}» من السلة؟`)){cart.splice(i,1);drawCart()}};
 function addToCart(raw){const p=parseCode(raw),i=db.items.find(x=>norm(x.barcode)===p.code);
  if(!i)return $('saleStatus').textContent='صنف غير مسجل: '+p.code;
  $('receipt').classList.add('hidden');
@@ -77,8 +80,9 @@ $('saveBatch').onclick=()=>{const code=parseCode($('barcode').value).code,name=$
  const old=db.items.find(x=>norm(x.barcode)===code),id=old?.id||key(code),b=writeBatch(fs);
  b.set(ref('items',id),{barcode:code,name,price:+$('price').value||old?.price||0},{merge:true});
  b.set(ref('batches',newId()),{itemId:id,qty,lot:$('lot').value,production:$('production').value,expiry:$('expiry').value,cost:+$('cost').value||0,created:new Date().toISOString()});
- commit(b);$('clearBatch').click();$('scanStatus').textContent='حُفظت الدفعة.'};
-$('clearBatch').onclick=()=>{for(const k of ['barcode','itemName','price','cost','lot','production','expiry'])$(k).value='';$('qty').value=1;$('ocrStatus').textContent=''};
+ commit(b);clearFields();$('scanStatus').textContent='حُفظت الدفعة.'};
+const clearFields=()=>{for(const k of ['barcode','itemName','price','cost','lot','production','expiry'])$(k).value='';$('qty').value=1;$('ocrStatus').textContent=''};
+$('clearBatch').onclick=()=>{if(confirm(`مسح حقول «${$('itemName').value||'الصنف'}»؟`))clearFields()};
 
 $('checkout').onclick=()=>{if(!cart.length||cart.some(l=>!(l.qty>0)))return alert('راجع السلة والكميات.');
  const credit=$('payType').value==='credit',c=db.customers.find(x=>x.id===$('saleCustomer').value),sum=total();
@@ -113,16 +117,14 @@ $('itemSearch').oninput=render;
 for(const [id,t] of [['cashBtn','cash'],['creditBtn','credit']])$(id).onclick=()=>{$('payType').value=t;$('checkout').onclick()};
 let logo;$('sLogo').onchange=async e=>{const f=e.target.files[0];if(!f)return;const img=await createImageBitmap(f),k=Math.min(1,200/Math.max(img.width,img.height)),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;c.getContext('2d').drawImage(img,0,0,c.width,c.height);logo=c.toDataURL('image/png')};
 $('saveStore').onclick=()=>{const b=writeBatch(fs);b.set(ref('settings','main'),{name:$('sName').value.trim(),phone:$('sPhone').value.trim(),address:$('sAddr').value.trim(),currency:$('sCur').value.trim(),hijri:+$('sHij').value,...(logo&&{logo})},{merge:true});commit(b);alert('حُفظت بيانات المتجر')};
-$('saveFb').onclick=()=>{const t=$('fbText').value,o={};for(const k of Object.keys(DEF)){const m=t.match(new RegExp(k+`["']?\\s*[:=]\\s*["']([^"']+)`));if(!m)return alert('المفتاح الناقص: '+k);o[k]=m[1]}
- if(confirm('تغيير مشروع المزامنة وإعادة التشغيل؟')){localStorage.fbcfg=JSON.stringify(o);location.reload()}};
-$('resetFb').onclick=()=>{localStorage.removeItem('fbcfg');location.reload()};
 const reports=initReports({db,$,esc,money,today,cfg,alerts});
 const saveDocs=(ops)=>{const b=writeBatch(fs);for(const [c,id,v] of ops)c==='+'?b.update(ref(id[0],id[1]),v):b.set(ref(c,id),v,{merge:true});commit(b)};
 const pro=initPro({db,$,esc,money,today,cfg,reports,saveDocs,newId,increment,stop});
 document.querySelectorAll('.nav button').forEach(n=>n.onclick=()=>{stop();document.querySelectorAll('.nav button,.page').forEach(x=>x.classList.remove('active'));n.classList.add('active');$(n.dataset.page).classList.add('active')});
+extras=initExtras({db,$,hist,batch:()=>hist.batch(),ref,DEF,conf,money,goPage:p=>document.querySelector(`.nav [data-page="${p}"]`).click()});
 $('loginBtn').onclick=()=>signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value).catch(()=>alert('تعذر الدخول. تحقق من البيانات والاتصال.'));
 $('logout').onclick=()=>signOut(auth);
-onAuthStateChanged(auth,u=>{unsub.forEach(f=>f());unsub=[];cart=[];uid=u?.uid;$('login').classList.toggle('hidden',!!u);$('app').classList.toggle('hidden',!u);
+onAuthStateChanged(auth,u=>{extras.license(u);hist.clear();unsub.forEach(f=>f());unsub=[];cart=[];uid=u?.uid;$('login').classList.toggle('hidden',!!u);$('app').classList.toggle('hidden',!u);
  for(const c of COLS)db[c]=[];
  if(u)unsub=COLS.map(c=>onSnapshot(collection(fs,'shops',uid,c),s=>{db[c]=s.docs.map(d=>({...d.data(),id:d.id}));if(c==='settings'){$('expiryDays').value=cfg().expiryDays.join(',');$('debtWarn').value=cfg().debtWarn;$('lowStock').value=cfg().lowStock;for(const [i,k] of [['sName','name'],['sPhone','phone'],['sAddr','address'],['sCur','currency']])$(i).value=cfg()[k]||'';$('sHij').value=cfg().hijri||0}render()}))});
 document.querySelectorAll('[data-months]').forEach(x=>x.onclick=()=>$('expiry').value=addMonths(today(),+x.dataset.months));
@@ -140,4 +142,4 @@ $('ocrFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';i
   if(checking){$('saleStatus').textContent=date?`${date}: ${date<today()?'⛔ منتهي الصلاحية':'✅ ساري'} — طابقه بالعبوة.`:'لم يُقرأ التاريخ.';return}
   if(date)$('expiry').value=date;$('ocrStatus').textContent=date?'قُرئ: '+date+' — راجعه قبل الحفظ.':'لم يُقرأ التاريخ. قرّب الكاميرا منه أو أدخله يدويًا.'}
  catch{$(checking?'saleStatus':'ocrStatus').textContent='تعذرت القراءة. يلزم الإنترنت في أول استخدام.'}};
-navigator.serviceWorker?.register('sw.js');
+

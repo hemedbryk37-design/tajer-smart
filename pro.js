@@ -22,7 +22,7 @@ function parse(text){return clean(text).split('\n').flatMap(l=>{if(/اجمالي
 const match=n=>db.items.find(i=>key(i.name)===key(n));
 function drawLines(){$('supLines').innerHTML=lines.map((l,i)=>`<tr>${['name','qty','cost','price'].map(k=>`<td><input data-i="${i}" data-k="${k}" ${k==='name'?'list="itemNames"':'type="number" min="0" step="any"'} value="${esc(l[k]??(k==='price'?match(l.name)?.price??'':''))}">${k==='name'?`<small class="muted">${match(l.name)?'موجود':'جديد'}</small>`:''}</td>`).join('')}<td><button class="btn danger" data-del="${i}">×</button></td></tr>`).join('')}
 $('supLines').onchange=e=>{const {i,k}=e.target.dataset;lines[i][k]=k==='name'?e.target.value:+e.target.value;drawLines()};
-$('supLines').onclick=e=>{const i=e.target.dataset.del;if(i!==undefined){lines.splice(i,1);drawLines()}};
+$('supLines').onclick=e=>{const i=e.target.dataset.del;if(i!==undefined&&confirm(`حذف سطر «${lines[i].name||'بلا اسم'}»؟`)){lines.splice(i,1);drawLines()}};
 $('supRow').onclick=()=>{lines.push({name:'',qty:1,cost:0});drawLines()};
 for(const [b,c] of [['supCam',true],['supPick',false]])$(b).onclick=async()=>{await stop();const f=$('supFile');c?f.setAttribute('capture','environment'):f.removeAttribute('capture');f.click()};
 const local=p=>new URL(p,location.href).href;
@@ -42,18 +42,19 @@ $('supSave').onclick=()=>{const supplier=$('supName').value.trim(),type=$('supPa
  saveDocs(ops);lines=[];drawLines();$('supName').value='';$('supStatus').textContent='أضيفت الفاتورة للمخزون.'};
 $('supList').onclick=e=>{const id=e.target.dataset.id;if(id&&confirm('تأكيد سداد الفاتورة كاملة؟'))saveDocs([['purchases',id,{paid:true}]])};
 let touched=new Set();
-function zakat(){const v={zStock:reports.stock().reduce((s,x)=>s+x.sale,0),zRec:db.customers.reduce((s,c)=>s+c.balance,0),zSup:db.purchases.filter(p=>!p.paid).reduce((s,p)=>s+p.total,0),zCash:+cfg().zCash||0,zGold:+cfg().gold||0};
+function zakat(){const v={zStock:reports.stock().reduce((s,x)=>s+($('zBasis').value==='cost'?x.cost:x.sale),0),zRec:db.customers.reduce((s,c)=>s+c.balance,0),zSup:db.purchases.filter(p=>!p.paid).reduce((s,p)=>s+p.total,0),zCash:+cfg().zCash||0,zGold:+cfg().gold||0};
  for(const [k,x] of Object.entries(v))if(!touched.has(k))$(k).value=Math.round(x*100)/100;if(!touched.has('zStart'))$('zStart').value=cfg().zakatStart||'';calc()}
 function calc(){const n=k=>+$(k).value||0,base=n('zStock')+n('zCash')+n('zRec')-n('zSup'),nisab=85*n('zGold');
  $('zOut').textContent=!nisab?'أدخل سعر الذهب.':`الوعاء: ${money(base)} | النصاب: ${money(nisab)} | ${base>=nisab?'الزكاة: '+money(base*.025):'دون النصاب'}`}
 for(const k of ['zStock','zCash','zRec','zSup','zGold','zStart'])$(k).oninput=()=>{touched.add(k);calc()};
+$('zBasis').value=localStorage.zBasis||'sale';$('zBasis').onchange=()=>{localStorage.zBasis=$('zBasis').value;touched.delete('zStock');zakat()};
 const dm=d=>new Intl.DateTimeFormat('en-u-ca-islamic-umalqura',{day:'numeric',month:'numeric'}).format(d);
 function nextDue(start){const a=new Date(start+'T12:00');for(let d=356;d>=350;d--){const x=new Date(+a+d*864e5);if(dm(x)===dm(a))return x}return new Date(+a+354*864e5)}
 $('zRemind').onclick=()=>{const s=$('zStart').value;if(!s)return alert('حدد بداية الحول.');const d=nextDue(s);
  saveDocs([['settings','main',{zakatStart:s,zakatDue:d.toLocaleDateString('en-CA'),gold:+$('zGold').value||0,zCash:+$('zCash').value||0}]]);alert('موعد الزكاة: '+hij(d)+' الموافق '+d.toLocaleDateString('ar-EG')+'. يظهر التنبيه داخل التطبيق قبله بثلاثين يومًا.')};
-$('zPrint').onclick=()=>print('تقرير زكاة التجارة',table(['البند','المبلغ'],[['البضاعة','zStock'],['النقدية','zCash'],['الديون المرجوّة','zRec'],['ديون الموردين','zSup'],['سعر جرام الذهب','zGold']].map(([t,k])=>[t,money($(k).value)]))+`<p><b>${esc($('zOut').textContent)}</b></p>`,false);
+$('zPrint').onclick=()=>print('تقرير زكاة التجارة',table(['البند','المبلغ'],[[$('zBasis').value==='cost'?'البضاعة بسعر الشراء (التكلفة)':'البضاعة بسعر البيع (السوقي)','zStock'],['النقدية','zCash'],['الديون المرجوّة','zRec'],['ديون الموردين','zSup'],['سعر جرام الذهب','zGold']].map(([t,k])=>[t,money($(k).value)]))+`<p><b>${esc($('zOut').textContent)}</b></p>`,false);
 function draw(){clock();zakat();
- $('salesList').innerHTML=table(['رقم','العميل','الصافي',''],[...db.sales].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,50).map(s=>[no(s),esc(custom(s)),money(s.total),`<button class="btn secondary" data-id="${esc(s.id)}">🧾</button>`]));
- $('supList').innerHTML=table(['المورد','التاريخ','الإجمالي','الحالة'],[...db.purchases].sort((a,b)=>b.at.localeCompare(a.at)).map(p=>[esc(p.supplier),hij(new Date(p.at)),money(p.total),p.paid?'مسددة':`<button class="btn credit" data-id="${esc(p.id)}">آجلة: سداد</button>`]));
+ $('salesList').innerHTML=table(['رقم','العميل','الصافي',''],[...db.sales].sort((a,b)=>b.at.localeCompare(a.at)).slice(0,50).map(s=>[no(s),esc(custom(s)),money(s.total),`<button class="btn secondary" data-id="${esc(s.id)}">🧾</button> <button class="btn danger" data-rm="sales:${esc(s.id)}">🗑️</button>`]));
+ $('supList').innerHTML=table(['المورد','التاريخ','الإجمالي','الحالة',''],[...db.purchases].sort((a,b)=>b.at.localeCompare(a.at)).map(p=>[esc(p.supplier),hij(new Date(p.at)),money(p.total),p.paid?'مسددة':`<button class="btn credit" data-id="${esc(p.id)}">آجلة: سداد</button>`,`<button class="btn danger" data-rm="purchases:${esc(p.id)}">🗑️</button>`]));
  if(!$('itemNames')){const d=document.createElement('datalist');d.id='itemNames';document.body.append(d)}$('itemNames').innerHTML=db.items.map(i=>`<option value="${esc(i.name)}">`).join('')}
 return {draw,sold:s=>cur=s}}
