@@ -3,7 +3,7 @@ const DEF='السلام عليكم {الاسم}،\nنذكّركم بلطف من 
 const find=id=>db.customers.find(c=>c.id===id),debtors=()=>db.customers.filter(c=>c.balance>0);
 const no=s=>`${s.at.slice(2,10).replaceAll('-','')}-${s.id.slice(0,4).toUpperCase()}`,dates=s=>`${reports.hij(new Date(s.at))} الموافق ${new Date(s.at).toLocaleDateString('ar-EG')}`;
 function details(c){let left=c.balance;const open=[];
- for(const s of db.sales.filter(s=>s.type==='credit'&&s.cid===c.id).sort((a,b)=>b.at.localeCompare(a.at))){const due=Math.min(s.total,left);if(due>0){open.push({s,due});left=Math.round((left-due)*100)/100}}
+ for(const s of db.sales.filter(s=>s.type==='credit'&&s.cid===c.id).sort((a,b)=>b.at.localeCompare(a.at))){const due=Math.min(s.total-(s.paid||0),left);if(due>0){open.push({s,due});left=Math.round((left-due)*100)/100}}
  if(open.length===1&&left<=0){const {s,due}=open[0];return `فاتورة ${no(s)} بتاريخ ${dates(s)}\nالمتبقي منها: ${money(due)}\nالأصناف: ${s.lines.slice(0,5).map(l=>`${l.name} × ${l.qty} ${l.unit||''}`.trim()).join('، ')}${s.lines.length>5?'…':''}`}
  const total=db.ledger.filter(l=>l.cid===c.id&&l.type!=='pay').reduce((n,l)=>n+l.amount,0)||c.balance;
  return `إجمالي المشتريات الآجلة: ${money(total)}\nالمسدد: ${money(Math.max(0,total-c.balance))}\nصافي المستحق: ${money(c.balance)}`+(open.length?'\nالفواتير غير المسددة:\n'+open.reverse().map(x=>`• ${no(x.s)} (${money(x.due)})`).join('\n'):'')+(left>0?`\nرصيد سابق: ${money(left)}`:'')}

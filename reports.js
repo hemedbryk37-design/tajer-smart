@@ -7,7 +7,7 @@ const stock=()=>db.items.map(i=>{const b=db.batches.filter(x=>x.itemId===i.id&&x
 function range(){const p=$('rPeriod').value,d=new Date();if(p==='c')return [$('rFrom').value||'0000',$('rTo').value||'9999'];
  if(p==='m')d.setDate(1);else d.setDate(d.getDate()-+p);return [d.toLocaleDateString('en-CA'),today()]}
 function build(){const t=$('rType').value;
- if(t==='sales'){const [a,z]=range(),l=db.sales.filter(s=>day(s.at)>=a&&day(s.at)<=z).sort((x,y)=>x.at.localeCompare(y.at)),all=sum(l,s=>s.total),cr=sum(l.filter(s=>s.type==='credit'),s=>s.total);
+ if(t==='sales'){const [a,z]=range(),l=db.sales.filter(s=>day(s.at)>=a&&day(s.at)<=z).sort((x,y)=>x.at.localeCompare(y.at)),all=sum(l,s=>s.total),cr=sum(l.filter(s=>s.type==='credit'),s=>s.total-(s.paid||0));
   return ['تقرير المبيعات والأرباح',`<p>من ${a} إلى ${z}<br>المبيعات: <b>${money(all)}</b>، النقدي: ${money(all-cr)}، الآجل: ${money(cr)}<br>صافي الربح (قبل المصروفات): <b>${money(all-sum(l,costOf))}</b></p>`+table(['التاريخ','النوع','الإجمالي','الربح'],l.map(s=>[new Date(s.at).toLocaleString('ar-EG'),s.type==='credit'?'آجل':'نقدي',money(s.total),money(s.total-costOf(s))]))]}
  if(t==='stock'){const l=stock();return ['تقرير جرد المخزون',`<p>قيمة التكلفة: <b>${money(sum(l,x=>x.cost))}</b>، قيمة البيع: <b>${money(sum(l,x=>x.sale))}</b></p>`+table(['الصنف','الكمية','التكلفة','البيع'],l.map(x=>[esc(x.i.name),+x.q.toFixed(3)+' '+esc(x.i.unit||''),money(x.cost),money(x.sale)]))]}
  if(t==='debts'){const c=db.customers.find(x=>x.id===$('rCust').value);

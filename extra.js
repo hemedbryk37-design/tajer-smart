@@ -1,3 +1,4 @@
+export const OCR_SRC='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js';
 export function makeHistory({raw,rawInc,del,delField,ref,db,fail,changed}){
 let undo=[],redo=[];
 const inc=n=>({__inc:n});
@@ -14,14 +15,14 @@ let queue=Promise.resolve();
 const modal=(msg,info)=>new Promise(ok=>{const d=document.createElement('dialog');d.className='ask';d.innerHTML='<h3>التاجر الذكي</h3><p></p><div class="actions"><button class="btn" value="1">موافق</button><button class="btn secondary" value="">إلغاء</button></div>';d.querySelector('p').textContent=msg;const [y,n]=d.querySelectorAll('button');if(info)n.remove();d.onclick=e=>{if(e.target.tagName==='BUTTON')d.close(e.target.value)};d.onclose=()=>{d.remove();ok(!!d.returnValue)};document.body.append(d);d.showModal();(info?y:n).focus()});
 window.ask=(m,info)=>queue=queue.then(()=>modal(m,info));
 window.alert=m=>{ask(m,true)};
-const V='v13',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
+const V='v14',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
 const find=(c,id)=>db[c].find(x=>x.id===id),name=id=>find('items',id)?.name||'صنف';
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-rm]');if(!t)return;const [c,id]=t.dataset.rm.split(/:(.*)/s),d=find(c,id);if(!d)return;
  const label={items:()=>`الصنف «${d.name}» وكل دفعاته`,batches:()=>`دفعة «${name(d.itemId)}» (${d.lot||'بلا تشغيلة'}، كمية ${d.qty})`,customers:()=>`العميل «${d.name}» وكشف حسابه (رصيده ${money(d.balance)})`,sales:()=>`فاتورة البيع بقيمة ${money(d.total)} وإرجاع كمياتها`,purchases:()=>`فاتورة المورد «${d.supplier}» ودفعاتها`}[c]();
  if(!await ask('حذف '+label+'؟'))return;const b=batch(),rm=(c,i)=>b.delete(ref(c,i));
  if(c==='items')db.batches.filter(x=>x.itemId===id).forEach(x=>rm('batches',x.id));
  if(c==='customers')db.ledger.filter(x=>x.cid===id).forEach(x=>rm('ledger',x.id));
- if(c==='sales'){for(const u of d.used||[])if(find('batches',u.id))b.update(ref('batches',u.id),{qty:hist.inc(u.qty)});if(d.type==='credit'&&find('customers',d.cid)){b.update(ref('customers',d.cid),{balance:hist.inc(-d.total)});rm('ledger',id)}}
+ if(c==='sales'){for(const u of d.used||[])if(find('batches',u.id))b.update(ref('batches',u.id),{qty:hist.inc(u.qty)});if(d.type==='credit'&&find('customers',d.cid)){b.update(ref('customers',d.cid),{balance:hist.inc(-(d.total-(d.paid||0)))});rm('ledger',id)}}
  if(c==='purchases'){const own=db.batches.filter(x=>x.created===d.at),sold=db.sales.some(s=>s.used?.some(u=>own.some(x=>x.id===u.id)));if(sold)return alert('لا يمكن الحذف: بيع من بضاعة هذه الفاتورة.');own.forEach(x=>rm('batches',x.id))}
  rm(c,id);b.commit();toast('تم الحذف. يمكنك التراجع.')});
 $('undoBtn').onclick=hist.undo;$('redoBtn').onclick=hist.redo;
@@ -30,7 +31,7 @@ document.addEventListener('keydown',e=>{const typing=e.target.matches('input,tex
  if(e.key!=='Enter'||e.repeat||e.isComposing||e.target.matches('textarea,button,summary,select,#saleCode'))return;
  const id=e.target.id;if(id==='barcode'){e.preventDefault();e.target.blur();return $('itemName').focus()}
  const by={email:'loginBtn',password:'loginBtn',discount:'cashBtn',paid:'cashBtn',payAmount:'payBtn',adminPin:'unlockFb',actName:'actBtn',actCode:'actBtn',sName:'saveStore',sPhone:'saveStore',sAddr:'saveStore',sCur:'saveStore',expiryDays:'saveSettings',debtWarn:'saveSettings',lowStock:'saveSettings'},page=document.querySelector('.page.active')?.id;
- const btn=$('inv').open?'inv80':by[id]||{receive:'saveBatch',customers:'saveCustomer',purchases:'supSave',zakat:'zPrint',reports:'pA4'}[page];
+ const btn=$('inv').open?'inv80':by[id]||(e.target.closest('#rcv')?'saveBatch':0)||{customers:'saveCustomer',purchases:'supSave',zakat:'zPrint',reports:'pA4'}[page];
  if(btn){e.preventDefault();$(btn).click()}});
 let armed=false;
 addEventListener('pointerdown',()=>{if(!armed){history.pushState(1,'');armed=true}});

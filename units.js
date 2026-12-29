@@ -1,3 +1,4 @@
+import {OCR_SRC} from './extra.js';
 export const UNITS=['قطعة / حبة','كيلو (كجم)','جرام','لتر','علبة / باكو','كرتونة','متر'];
 export function initUnits({db,$,esc,money,stop,put}){
 let item,worker;const KG=UNITS[1],r4=n=>Math.round(n*1e4)/1e4;
@@ -17,8 +18,8 @@ const add=()=>{const w=+$('wKg').value;if(!(w>0))return $('wStatus').textContent
 $('wAdd').onclick=add;$('wClose').onclick=()=>$('weigh').close();
 $('weigh').onkeydown=e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT'){e.preventDefault();e.stopPropagation();add()}};
 const local=p=>new URL(p,location.href).href;
-async function load(){if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src='ocr/tesseract.min.js';s.onload=ok;s.onerror=no;document.head.append(s)});
- const w=await Tesseract.createWorker('eng',1,{workerPath:local('ocr/worker.min.js'),corePath:local('ocr'),langPath:local('ocr'),workerBlobURL:false});await w.setParameters({tessedit_char_whitelist:'0123456789.',tessedit_pageseg_mode:'7'});return w}
+async function load(){if(!window.Tesseract)await new Promise((ok,no)=>{const s=document.createElement('script');s.src=OCR_SRC;s.onload=ok;s.onerror=no;document.head.append(s)});
+ const w=await Tesseract.createWorker('eng',1);await w.setParameters({tessedit_char_whitelist:'0123456789.',tessedit_pageseg_mode:'7'});return w}
 function prep(img,invert){const k=Math.min(1,900/img.width),c=document.createElement('canvas');c.width=img.width*k;c.height=img.height*k;const x=c.getContext('2d');x.filter='grayscale(1) contrast(1.8) blur(2px)';x.drawImage(img,0,0,c.width,c.height);const d=x.getImageData(0,0,c.width,c.height),p=d.data;let m=0;for(let i=0;i<p.length;i+=4)m+=p[i];m/=p.length/4;for(let i=0;i<p.length;i+=4)p[i]=p[i+1]=p[i+2]=(p[i]>m)!==invert?255:0;x.putImageData(d,0,0);return c}
 $('wOcr').onclick=()=>$('wFile').click();
 $('wFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;$('wStatus').textContent='جارٍ قراءة الميزان…';
