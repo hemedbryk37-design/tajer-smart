@@ -145,7 +145,7 @@ document.querySelectorAll('.nav button[data-page]').forEach(n=>n.onclick=()=>{st
 extras=initExtras({db,$,hist,batch:()=>hist.batch(),ref,DEF,conf,money,goPage:p=>document.querySelector(`.nav [data-page="${p}"]`).click()});
 $('loginBtn').onclick=()=>signInWithEmailAndPassword(auth,$('email').value.trim(),$('password').value).catch(()=>alert('تعذر الدخول. تحقق من البيانات والاتصال.'));
 $('logout').onclick=()=>signOut(auth);
-onAuthStateChanged(auth,u=>{extras.license(u);hist.clear();unsub.forEach(f=>f());unsub=[];cart=[];uid=u?.uid;$('login').classList.toggle('hidden',!!u);$('app').classList.toggle('hidden',!u);
+onAuthStateChanged(auth,u=>{extras.license(u);extras.lock(u);hist.clear();unsub.forEach(f=>f());unsub=[];cart=[];uid=u?.uid;$('login').classList.toggle('hidden',!!u);$('app').classList.toggle('hidden',!u);
  for(const c of COLS)db[c]=[];
  if(u)unsub=COLS.map(c=>onSnapshot(collection(fs,'shops',uid,c),s=>{db[c]=s.docs.map(d=>({...d.data(),id:d.id}));if(c==='settings'){$('expiryDays').value=cfg().expiryDays.join(',');$('debtWarn').value=cfg().debtWarn;$('lowStock').value=cfg().lowStock;for(const [i,k] of [['sName','name'],['sPhone','phone'],['sAddr','address'],['sCur','currency']])$(i).value=cfg()[k]||'';$('sHij').value=cfg().hijri||0}render()}))});
 document.querySelectorAll('[data-months]').forEach(x=>x.onclick=()=>$('expiry').value=addMonths(today(),+x.dataset.months));

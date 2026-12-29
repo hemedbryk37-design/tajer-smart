@@ -15,7 +15,7 @@ let queue=Promise.resolve();
 const modal=(msg,info)=>new Promise(ok=>{const d=document.createElement('dialog');d.className='ask';d.innerHTML='<h3>التاجر الذكي</h3><p></p><div class="actions"><button class="btn" value="1">موافق</button><button class="btn secondary" value="">إلغاء</button></div>';d.querySelector('p').textContent=msg;const [y,n]=d.querySelectorAll('button');if(info)n.remove();d.onclick=e=>{if(e.target.tagName==='BUTTON')d.close(e.target.value)};d.onclose=()=>{d.remove();ok(!!d.returnValue)};document.body.append(d);d.showModal();(info?y:n).focus()});
 window.ask=(m,info)=>queue=queue.then(()=>modal(m,info));
 window.alert=m=>{ask(m,true)};
-const V='v14',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
+const V='v15',toast=(m,ok=true)=>{const d=document.createElement('div');d.className='toast';d.style.background=ok?'#15803D':'#991B1B';d.textContent=m;document.body.append(d);setTimeout(()=>d.remove(),3000)};
 const find=(c,id)=>db[c].find(x=>x.id===id),name=id=>find('items',id)?.name||'صنف';
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-rm]');if(!t)return;const [c,id]=t.dataset.rm.split(/:(.*)/s),d=find(c,id);if(!d)return;
  const label={items:()=>`الصنف «${d.name}» وكل دفعاته`,batches:()=>`دفعة «${name(d.itemId)}» (${d.lot||'بلا تشغيلة'}، كمية ${d.qty})`,customers:()=>`العميل «${d.name}» وكشف حسابه (رصيده ${money(d.balance)})`,sales:()=>`فاتورة البيع بقيمة ${money(d.total)} وإرجاع كمياتها`,purchases:()=>`فاتورة المورد «${d.supplier}» ودفعاتها`}[c]();
@@ -27,23 +27,24 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-rm]'
  rm(c,id);b.commit();toast('تم الحذف. يمكنك التراجع.')});
 $('undoBtn').onclick=hist.undo;$('redoBtn').onclick=hist.redo;
 document.addEventListener('keydown',e=>{const typing=e.target.matches('input,textarea'),k=e.code;
- if((e.ctrlKey||e.metaKey)&&!typing&&(k==='KeyZ'||k==='KeyY')){e.preventDefault();return k==='KeyY'||e.shiftKey?hist.redo():hist.undo()}
+ if((e.ctrlKey||e.metaKey)&&!document.body.classList.contains('cashier')&&!typing&&(k==='KeyZ'||k==='KeyY')){e.preventDefault();return k==='KeyY'||e.shiftKey?hist.redo():hist.undo()}
  if(e.key!=='Enter'||e.repeat||e.isComposing||e.target.matches('textarea,button,summary,select,#saleCode'))return;
  const id=e.target.id;if(id==='barcode'){e.preventDefault();e.target.blur();return $('itemName').focus()}
- const by={email:'loginBtn',password:'loginBtn',discount:'cashBtn',paid:'cashBtn',payAmount:'payBtn',adminPin:'unlockFb',actName:'actBtn',actCode:'actBtn',sName:'saveStore',sPhone:'saveStore',sAddr:'saveStore',sCur:'saveStore',expiryDays:'saveSettings',debtWarn:'saveSettings',lowStock:'saveSettings'},page=document.querySelector('.page.active')?.id;
+ const by={lockPin:'lockBtn',email:'loginBtn',password:'loginBtn',discount:'cashBtn',paid:'cashBtn',payAmount:'payBtn',adminPin:'unlockFb',actName:'actBtn',actCode:'actBtn',sName:'saveStore',sPhone:'saveStore',sAddr:'saveStore',sCur:'saveStore',expiryDays:'saveSettings',debtWarn:'saveSettings',lowStock:'saveSettings'},page=document.querySelector('.page.active')?.id;
  const btn=$('inv').open?'inv80':by[id]||(e.target.closest('#rcv')?'saveBatch':0)||{customers:'saveCustomer',purchases:'supSave',zakat:'zPrint',reports:'pA4'}[page];
  if(btn){e.preventDefault();$(btn).click()}});
 let armed=false;
 addEventListener('pointerdown',()=>{if(!armed){history.pushState(1,'');armed=true}});
 addEventListener('popstate',async()=>{if(!armed)return;history.pushState(1,'');if(!$('backBtn').disabled)return $('backBtn').click();if(await ask('هل تريد إغلاق التطبيق؟'))close()});
 const close=()=>{$('saleStop').click();window.close();setTimeout(()=>$('bye').classList.remove('hidden'),300)};
-let reg,asked=false;const sw=navigator.serviceWorker,apply=()=>{asked=true;sessionStorage.back=document.querySelector('.page.active').id;reg.waiting.postMessage('skip')};
-const bar=()=>$('upd').classList.remove('hidden');
-sw?.register('sw.js').then(r=>{reg=r;if(r.waiting&&sw.controller)bar();r.onupdatefound=()=>{const w=r.installing;w.onstatechange=()=>{if(w.state==='installed'&&sw.controller)bar()}}}).catch(()=>{});
-sw?.addEventListener('controllerchange',()=>{if(asked)location.reload()});
-$('updNow').onclick=apply;$('updLater').onclick=()=>$('upd').classList.add('hidden');
-$('checkUpd').onclick=async()=>{try{await reg.update();const w=reg.installing;if(w)await new Promise(ok=>w.addEventListener('statechange',()=>['installed','redundant'].includes(w.state)&&ok()));reg.waiting?apply():toast('أنت على أحدث إصدار '+V)}catch{toast('تعذر التحقق. تأكد من الاتصال.',false)}};
-if(sessionStorage.back){goPage(sessionStorage.back);delete sessionStorage.back;toast('✅ تم التحديث إلى '+V)}
+const sw=navigator.serviceWorker,had=!!sw?.controller;let reg;
+const reload=()=>{sessionStorage.back=document.querySelector('.page.active').id;location.reload()},busy=()=>document.querySelector('#cart [data-del],dialog[open]')||document.activeElement?.matches('input,textarea');
+sw?.register('sw.js',{updateViaCache:'none'}).then(r=>{reg=r;r.update().catch(()=>{})}).catch(()=>{});
+sw?.addEventListener('controllerchange',()=>{if(had)busy()?$('upd').classList.remove('hidden'):reload()});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)reg?.update().catch(()=>{})});
+$('updNow').onclick=reload;$('updLater').onclick=()=>$('upd').classList.add('hidden');
+$('checkUpd').onclick=async()=>{try{await reg.update();if(!reg.installing&&!reg.waiting)toast('أنت على أحدث إصدار '+V)}catch{toast('تعذر التحقق. تأكد من الاتصال.',false)}};
+if(sessionStorage.back){goPage(sessionStorage.back);delete sessionStorage.back;toast('✅ الإصدار الحالي '+V)}
 const KEYS=Object.keys(DEF),F=k=>$('fb_'+k);
 $('fbFields').innerHTML=KEYS.map(k=>`<div class="field"><label>${k}</label><input id="fb_${k}" dir="ltr" readonly></div>`).join('');
 KEYS.forEach(k=>F(k).value=conf[k]||'');
@@ -71,7 +72,20 @@ new MutationObserver(refresh).observe(document.body,{subtree:true,attributes:tru
 const top0=document.querySelector('header.top');new ResizeObserver(()=>document.documentElement.style.setProperty('--hh',top0.offsetHeight+'px')).observe(top0);
 let tick=0;const pin=()=>{tick=0;const h=top0.offsetHeight;document.querySelectorAll('.page.active table').forEach(t=>{const r=t.getBoundingClientRect(),head=t.tHead;if(!head)return;const y=Math.max(0,Math.min(h-r.top,r.height-head.offsetHeight*2));for(const c of head.querySelectorAll('th'))c.style.transform=y?`translateY(${y}px)`:''})};
 const queue2=()=>{tick||=requestAnimationFrame(pin)};addEventListener('scroll',queue2,{passive:true});addEventListener('resize',queue2);new MutationObserver(queue2).observe(document.querySelector('main'),{subtree:true,childList:true});
-return {license:initLicense({$,DEF,conf})}}
+const hash=async p=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(p)))].join('.');
+const OK=['pos','items','customers','alerts'],guard=()=>{if(document.body.classList.contains('cashier')&&!OK.includes(document.querySelector('.page.active').id))goPage('pos')};
+new MutationObserver(guard).observe(document.querySelector('main'),{subtree:true,attributes:true,attributeFilter:['class']});
+const enter=role=>{sessionStorage.role=role;document.body.classList.toggle('cashier',role==='cashier');$('lock').classList.add('hidden');$('lockPin').value='';guard()};
+const lock=u=>{if(!u){$('lock').classList.add('hidden');delete sessionStorage.role;if(localStorage.resetPin)for(const k of ['pin','cpin','resetPin'])localStorage.removeItem(k);return}
+ if(sessionStorage.role)return enter(sessionStorage.role);$('lock').classList.remove('hidden');$('lockHint').textContent=localStorage.pin?'أدخل رمز الدخول':'أول مرة: اختر رمز المدير (4 خانات على الأقل)';$('lockPin').focus()};
+$('lockRole').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('lockPin').focus()}};
+$('lockBtn').onclick=async()=>{const p=$('lockPin').value,role=$('lockRole').value;if(p.length<4)return alert('الرمز 4 خانات على الأقل.');const h=await hash(p);
+ if(!localStorage.pin){if(role!=='admin')return alert('أنشئ رمز المدير أولًا.');localStorage.pin=h}
+ if(role==='admin'?h!==localStorage.pin:h!==localStorage.cpin)return alert(role==='cashier'&&!localStorage.cpin?'لم يحدد المدير رمز الكاشير بعد.':'الرمز غير صحيح.');enter(role)};
+$('forgot').onclick=async()=>{if(await ask('ستحتاج البريد وكلمة مرور المزامنة والإنترنت لإعادة الدخول. متابعة؟')){localStorage.resetPin=1;$('logout').click()}};
+$('savePins').onclick=async()=>{const m=$('newPin').value,c=$('cashPin').value;if((m&&m.length<4)||(c&&c.length<4))return alert('الرمز 4 خانات على الأقل.');if(!m&&!c)return;if(m)localStorage.pin=await hash(m);if(c)localStorage.cpin=await hash(c);if(localStorage.pin===localStorage.cpin){localStorage.removeItem('cpin');return alert('رمز الكاشير يجب أن يختلف عن رمز المدير.')}$('newPin').value=$('cashPin').value='';alert('حُفظت الرموز.')};
+$('lockNow').onclick=()=>{delete sessionStorage.role;lock(true)};
+return {lock,license:initLicense({$,DEF,conf})}}
 
 function initLicense({$,DEF,conf}){
 const PUB={"kty":"EC","x":"INeJ3lC62yxWDdb8CAuNDCmZV-wh4xHbP8AWYh4LVlM","y":"LitBN72UFgosn9hd8luZyi_-7RanzdmljN89kaqyYWI","crv":"P-256"},dev=localStorage.dev??=[...crypto.getRandomValues(new Uint8Array(8))].map(x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
